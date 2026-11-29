@@ -4,14 +4,18 @@ import {
   BookMarked,
   BookOpen,
   CheckCircle2,
+  Clock,
   Cloud,
   CloudOff,
   FileText,
   Flame,
   Highlighter,
+  LayoutGrid,
+  List as ListIcon,
   LogOut,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
 } from 'lucide-react';
 import type { BookFormat, BookRecord } from '../types';
@@ -62,6 +66,12 @@ export function LibraryScreen({
   const [driveModalOpen, setDriveModalOpen] = useState(false);
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [activeTab, setActiveTab] = useState<'all' | 'recent' | 'reading' | 'finished'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [formatFilter, setFormatFilter] = useState<'all' | 'epub' | 'pdf'>('all');
+  const [sortBy, setSortBy] = useState<'recent' | 'title' | 'progress' | 'added'>('recent');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
   const handleImportFromDrive = async (driveFile: DriveEbookFile) => {
     const cleanTitle = driveFile.name.replace(/\.(pdf|epub)$/i, '');
@@ -391,17 +401,230 @@ export function LibraryScreen({
           </div>
         )}
 
+        {/* Bookshelf Tabs, Search, Filter & View Controls */}
+        {books.length > 0 && (() => {
+          const recentBooks = [...books]
+            .filter((b) => (b.progress || 0) > 0 || b.last_location)
+            .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
+            .slice(0, 12);
+          const readingCount = books.filter((b) => (b.progress || 0) > 0 && (b.progress || 0) < 0.95).length;
+          const finishedCount = books.filter((b) => (b.progress || 0) >= 0.95).length;
+
+          return (
+            <div className="mb-5 space-y-3">
+              {/* Tabs */}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => setActiveTab('all')}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                    activeTab === 'all'
+                      ? 'bg-indigo-600 text-white'
+                      : 'border border-slate-800 bg-slate-900/70 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  All Books
+                  <span className="rounded-md bg-black/25 px-1.5 py-0.5 text-[10px]">{books.length}</span>
+                </button>
+                <button
+                  onClick={() => setActiveTab('recent')}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                    activeTab === 'recent'
+                      ? 'bg-indigo-600 text-white'
+                      : 'border border-slate-800 bg-slate-900/70 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  <Clock className="h-3.5 w-3.5" />
+                  Recently Read
+                  <span className="rounded-md bg-black/25 px-1.5 py-0.5 text-[10px]">{recentBooks.length}</span>
+                </button>
+                <button
+                  onClick={() => setActiveTab('reading')}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                    activeTab === 'reading'
+                      ? 'bg-indigo-600 text-white'
+                      : 'border border-slate-800 bg-slate-900/70 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  Reading Now
+                  <span className="rounded-md bg-black/25 px-1.5 py-0.5 text-[10px]">{readingCount}</span>
+                </button>
+                <button
+                  onClick={() => setActiveTab('finished')}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                    activeTab === 'finished'
+                      ? 'bg-indigo-600 text-white'
+                      : 'border border-slate-800 bg-slate-900/70 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  Finished
+                  <span className="rounded-md bg-black/25 px-1.5 py-0.5 text-[10px]">{finishedCount}</span>
+                </button>
+              </div>
+
+              {/* Search + Format + Sort + Grid/List */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative min-w-[200px] flex-1">
+                  <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-500" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search by book title or author..."
+                    className="w-full rounded-xl border border-slate-800 bg-slate-900 py-2 pr-3 pl-9 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <select
+                  value={formatFilter}
+                  onChange={(e) => setFormatFilter(e.target.value as 'all' | 'epub' | 'pdf')}
+                  className="rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value="all">All Formats</option>
+                  <option value="epub">EPUB Only</option>
+                  <option value="pdf">PDF Only</option>
+                </select>
+
+                <select
+                  value={sortBy}
+                  onChange={(e) =>
+                    setSortBy(e.target.value as 'recent' | 'title' | 'progress' | 'added')
+                  }
+                  className="rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value="recent">Sort: Recently Opened</option>
+                  <option value="title">Sort: Title (A–Z)</option>
+                  <option value="progress">Sort: Progress</option>
+                  <option value="added">Sort: Newest Added</option>
+                </select>
+
+                <div className="flex rounded-xl border border-slate-800 bg-slate-900 p-0.5">
+                  <button
+                    onClick={() => setViewMode('grid')}
+                    className={`rounded-lg p-1.5 ${
+                      viewMode === 'grid' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                    title="Grid view"
+                  >
+                    <LayoutGrid className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={() => setViewMode('list')}
+                    className={`rounded-lg p-1.5 ${
+                      viewMode === 'list' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                    title="Compact list view (great for 100+ books)"
+                  >
+                    <ListIcon className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         {books.length === 0 ? (
           <div className="rounded-3xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-16 text-center">
             <BookOpen className="mx-auto mb-3 h-10 w-10 text-slate-600" />
             <h3 className="text-base font-semibold text-slate-200">Your bookshelf is empty</h3>
             <p className="mx-auto mt-1 max-w-md text-xs text-slate-400">
-              Tap <strong>Add PDF or EPUB</strong> to upload your first ebook. It will be saved to your Google Drive and synced across all your devices.
+              Tap <strong>Add from Device</strong> or <strong>From Google Drive</strong> to load your first ebook.
             </p>
           </div>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {books.map((book) => {
+        ) : (() => {
+          let displayed = books.filter((b) => {
+            if (activeTab === 'recent' && !((b.progress || 0) > 0 || b.last_location)) return false;
+            if (activeTab === 'reading' && !((b.progress || 0) > 0 && (b.progress || 0) < 0.95)) return false;
+            if (activeTab === 'finished' && (b.progress || 0) < 0.95) return false;
+            if (formatFilter !== 'all' && b.format !== formatFilter) return false;
+            const q = searchQuery.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              b.title.toLowerCase().includes(q) ||
+              (b.author || '').toLowerCase().includes(q)
+            );
+          });
+
+          displayed = [...displayed].sort((a, b) => {
+            if (sortBy === 'title') return a.title.localeCompare(b.title);
+            if (sortBy === 'progress') return (b.progress || 0) - (a.progress || 0);
+            if (sortBy === 'added') {
+              return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+            }
+            return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
+          });
+
+          if (activeTab === 'recent') {
+            displayed = displayed.slice(0, 12);
+          }
+
+          if (displayed.length === 0) {
+            return (
+              <div className="rounded-3xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-12 text-center text-xs text-slate-400">
+                No books match this tab or search filter.
+              </div>
+            );
+          }
+
+          if (viewMode === 'list') {
+            return (
+              <div className="space-y-2">
+                {displayed.map((book) => {
+                  const count = highlightCounts[book.id] || 0;
+                  const pct = Math.round((book.progress || 0) * 100);
+                  return (
+                    <div
+                      key={book.id}
+                      className="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 px-3.5 py-2.5 transition hover:border-indigo-500/50"
+                    >
+                      <div
+                        onClick={() => handleSelectBook(book)}
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3"
+                      >
+                        <span
+                          className={`inline-flex shrink-0 items-center rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                            book.format === 'epub'
+                              ? 'bg-emerald-500/15 text-emerald-300'
+                              : 'bg-rose-500/15 text-rose-300'
+                          }`}
+                        >
+                          {book.format}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <h3 className="truncate text-sm font-semibold text-white hover:text-indigo-300">
+                            {book.title}
+                          </h3>
+                          <p className="truncate text-[11px] text-slate-400">
+                            {[book.author || null, `${pct}% read`].filter(Boolean).join(' • ')}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          onClick={() => onOpenBookHighlights(book)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-medium text-indigo-300 hover:bg-slate-700"
+                        >
+                          <Highlighter className="h-3 w-3" />
+                          {count}
+                        </button>
+                        <button
+                          onClick={() => handleDeleteBook(book)}
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-950/60 hover:text-rose-400"
+                          title="Delete book"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          }
+
+          return (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {displayed.map((book) => {
               const count = highlightCounts[book.id] || 0;
               const pct = Math.round((book.progress || 0) * 100);
 
@@ -493,8 +716,9 @@ export function LibraryScreen({
                 </div>
               );
             })}
-          </div>
-        )}
+            </div>
+          );
+        })()}
       </main>
 
       <DriveBrowserModal
