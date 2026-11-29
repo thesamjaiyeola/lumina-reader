@@ -117,7 +117,13 @@ export function LibraryScreen({
       await onRefresh();
       onOpenBook(book, buffer);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to add book.');
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err !== null && 'message' in err
+          ? String((err as { message: unknown }).message)
+          : 'Failed to add book.';
+      setErrorMsg(msg);
     } finally {
       setBusyMessage(null);
     }
