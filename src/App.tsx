@@ -1,0 +1,229 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
+import { supabase } from './lib/supabase';
+import {
+  createHighlight,
+  deleteHighlight,
+  fetchAllUserHighlights,
+  fetchBooks,
+  fetchHighlights,
+  updateBookProgress,
+  updateHighlight,
+} from './lib/database';
+import type { BookRecord, HighlightColor, HighlightRecord } from './types';
+import { AuthScreen } from './components/AuthScreen';
+import { LibraryScreen } from './components/LibraryScreen';
+import { EpubReader } from './components/EpubReader';
+import { PdfReader } from './components/PdfReader';
+import { HighlightsDrawer } from './components/HighlightsDrawer';
+
+export function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+
+  const [books, setBooks] = useState<BookRecord[]>([]);
+  const [highlightCounts, setHighlightCounts] = useState<Record<string, number>>({});
+
+  const [activeBook, setActiveBook] = useState<BookRecord | null>(null);
+  const [activeFileData, setActiveFileData] = useState<ArrayBuffer | null>(null);
+  const [activeHighlights, setActiveHighlights] = useState<HighlightRecord[]>([]);
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerBook, setDrawerBook] = useState<BookRecord | null>(null);
+  const [jumpTarget, setJumpTarget] = useState<HighlightRecord | null>(null);
+
+  useEffect(() => {
+    if (!supabase) {
+      setAuthReady(true);
+      return;
+    }
+
+    supabase.auth.getSession().then(({ data }) => {
+      setUser(data.session?.user ?? null);
+      setAuthReady(true);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+    });
+
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  const refreshLibrary = useCallback(async () => {
+    if (!user) return;
+    const [fetchedBooks, allHighlights] = await Promise.all([
+      fetchBooks(user.id),
+      fetchAllUserHighlights(user.id),
+    ]);
+    setBooks(fetchedBooks);
+
+    const counts: Record<string, number> = {};
+    for (const h of allHighlights) {
+      counts[h.book_id] = (counts[h.book_id] || 0) + 1;
+    }
+    setHighlightCounts(counts);
+  }, [user]);
+
+  useEffect(() => {
+    if (user) {
+      refreshLibrary();
+    } else {
+      setBooks([]);
+      setActiveBook(null);
+      setActiveFileData(null);
+    }
+  }, [user, refreshLibrary]);
+
+  const handleOpenBook = async (book: BookRecord, data: ArrayBuffer) => {
+    const hls = await fetchHighlights(book.id);
+    setActiveHighlights(hls);
+    setActiveBook(book);
+    setActiveFileData(data);
+    setDrawerBook(book);
+  };
+
+  const handleOpenBookHighlightsFromLibrary = async (book: BookRecord) => {
+    const hls = await fetchHighlights(book.id);
+    setActiveHighlights(hls);
+    setDrawerBook(book);
+    setDrawerOpen(true);
+  };
+
+  const handleSaveProgress = useCallback(
+    async (location: string, progress: number) => {
+      if (!activeBook) return;
+      await updateBookProgress(activeBook.id, location, progress);
+      setBooks((prev) =>
+        prev.map((b) =>
+          b.id === activeBook.id ? { ...b, last_location: location, progress } : b
+        )
+      );
+    },
+    [activeBook]
+  );
+
+  const handleCreateHighlight = async (params: {
+    selectedText: string;
+    note: string;
+    color: HighlightColor;
+    location: string;
+    pageOrChapter: string;
+  }) => {
+    if (!user || !activeBook) return;
+    const created = await createHighlight({
+      userId: user.id,
+      bookId: activeBook.id,
+      bookFingerprint: activeBook.fingerprint,
+      ...params,
+    });
+    setActiveHighlights((prev) => [...prev, created]);
+    setHighlightCounts((prev) => ({
+      ...prev,
+      [activeBook.id]: (prev[activeBook.id] || 0) + 1,
+    }));
+  };
+
+  const handleUpdateHighlight = async (
+    id: string,
+    updates: { note?: string; color?: HighlightColor }
+  ) => {
+    const updated = await updateHighlight(id, updates);
+    setActiveHighlights((prev) => prev.map((h) => (h.id === id ? updated : h)));
+  };
+
+  const handleDeleteHighlight = async (id: string) => {
+    await deleteHighlight(id);
+    setActiveHighlights((prev) => prev.filter((h) => h.id !== id));
+    if (drawerBook) {
+      setHighlightCounts((prev) => ({
+        ...prev,
+        [drawerBook.id]: Math.max(0, (prev[drawerBook.id] || 1) - 1),
+      }));
+    }
+  };
+
+  if (!authReady) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-slate-950 text-sm text-slate-400">
+        Loading Lumina Reader...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthScreen />;
+  }
+
+  return (
+    <>
+      {activeBook && activeFileData ? (
+        activeBook.format === 'epub' ? (
+          <EpubReader
+            book={activeBook}
+            fileData={activeFileData}
+            highlights={activeHighlights}
+            onBack={() => {
+              setActiveBook(null);
+              setActiveFileData(null);
+              refreshLibrary();
+            }}
+            onSaveProgress={handleSaveProgress}
+            onCreateHighlight={handleCreateHighlight}
+            onOpenHighlights={() => {
+              setDrawerBook(activeBook);
+              setDrawerOpen(true);
+            }}
+            jumpTarget={jumpTarget}
+            onClearJumpTarget={() => setJumpTarget(null)}
+          />
+        ) : (
+          <PdfReader
+            book={activeBook}
+            fileData={activeFileData}
+            highlights={activeHighlights}
+            onBack={() => {
+              setActiveBook(null);
+              setActiveFileData(null);
+              refreshLibrary();
+            }}
+            onSaveProgress={handleSaveProgress}
+            onCreateHighlight={handleCreateHighlight}
+            onOpenHighlights={() => {
+              setDrawerBook(activeBook);
+              setDrawerOpen(true);
+            }}
+            jumpTarget={jumpTarget}
+            onClearJumpTarget={() => setJumpTarget(null)}
+          />
+        )
+      ) : (
+        <LibraryScreen
+          user={user}
+          books={books}
+          highlightCounts={highlightCounts}
+          onRefresh={refreshLibrary}
+          onOpenBook={handleOpenBook}
+          onOpenBookHighlights={handleOpenBookHighlightsFromLibrary}
+        />
+      )}
+
+      <HighlightsDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        bookTitle={drawerBook?.title || 'Book Highlights'}
+        author={drawerBook?.author || ''}
+        highlights={activeHighlights}
+        onJumpToHighlight={(h) => {
+          if (activeBook && drawerBook?.id === activeBook.id) {
+            setJumpTarget(h);
+          }
+        }}
+        onUpdateHighlight={handleUpdateHighlight}
+        onDeleteHighlight={handleDeleteHighlight}
+      />
+    </>
+  );
+}
+
+export default App;
