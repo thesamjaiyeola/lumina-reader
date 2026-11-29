@@ -117,13 +117,13 @@ export function LibraryScreen({
       await onRefresh();
       onOpenBook(book, buffer);
     } catch (err) {
-      const msg =
+      const rawMsg =
         err instanceof Error
           ? err.message
           : typeof err === 'object' && err !== null && 'message' in err
           ? String((err as { message: unknown }).message)
-          : 'Failed to add book.';
-      setErrorMsg(msg);
+          : '';
+      setErrorMsg(rawMsg || `Failed to add book: ${JSON.stringify(err)}`);
     } finally {
       setBusyMessage(null);
     }
