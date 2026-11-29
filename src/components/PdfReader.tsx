@@ -42,6 +42,7 @@ interface PdfReaderProps {
     selectedText: string;
     note: string;
     color: HighlightColor;
+    tags: string[];
     location: string;
     pageOrChapter: string;
   }) => Promise<void>;
@@ -317,7 +318,7 @@ export function PdfReader({
     return matches;
   };
 
-  const handleSaveHighlight = async (color: HighlightColor, note: string) => {
+  const handleSaveHighlight = async (color: HighlightColor, note: string, tags: string[]) => {
     if (!pendingSelection) return;
     const loc: PdfHighlightLocation = {
       page: pendingSelection.page,
@@ -327,6 +328,7 @@ export function PdfReader({
       selectedText: pendingSelection.text,
       note,
       color,
+      tags,
       location: JSON.stringify(loc),
       pageOrChapter: `Page ${pendingSelection.page}`,
     });

@@ -37,6 +37,7 @@ interface EpubReaderProps {
     selectedText: string;
     note: string;
     color: HighlightColor;
+    tags: string[];
     location: string;
     pageOrChapter: string;
   }) => Promise<void>;
@@ -264,12 +265,13 @@ export function EpubReader({
     setTheme((prev) => (prev === 'dark' ? 'sepia' : prev === 'sepia' ? 'light' : 'dark'));
   };
 
-  const handleSaveHighlight = async (color: HighlightColor, note: string) => {
+  const handleSaveHighlight = async (color: HighlightColor, note: string, tags: string[]) => {
     if (!pendingSelection) return;
     await onCreateHighlight({
       selectedText: pendingSelection.text,
       note,
       color,
+      tags,
       location: pendingSelection.cfiRange,
       pageOrChapter: currentChapter || `${progressPct}%`,
     });

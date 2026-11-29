@@ -131,6 +131,7 @@ export async function createHighlight(params: {
   selectedText: string;
   note: string;
   color: HighlightColor;
+  tags?: string[];
   location: string;
   pageOrChapter: string;
 }): Promise<HighlightRecord> {
@@ -147,6 +148,7 @@ export async function createHighlight(params: {
       selected_text: params.selectedText,
       note: params.note,
       color: params.color,
+      tags: params.tags ?? [],
       location: params.location,
       page_or_chapter: params.pageOrChapter,
     })
@@ -159,7 +161,7 @@ export async function createHighlight(params: {
 
 export async function updateHighlight(
   highlightId: string,
-  updates: { note?: string; color?: HighlightColor }
+  updates: { note?: string; color?: HighlightColor; tags?: string[] }
 ): Promise<HighlightRecord> {
   if (!supabase) {
     throw new Error('Supabase is not configured yet.');

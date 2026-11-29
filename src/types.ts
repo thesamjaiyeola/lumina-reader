@@ -40,6 +40,7 @@ export interface HighlightRecord {
   selected_text: string;
   note: string;
   color: HighlightColor;
+  tags?: string[];
   location: string; // EPUB CFI string or JSON-encoded PdfHighlightLocation
   page_or_chapter: string;
   created_at: string;
@@ -54,6 +55,8 @@ export interface BookmarkRecord {
   label: string;
   created_at: string;
 }
+
+export const PRESET_TAGS = ['quote', 'idea', 'action', 'important'] as const;
 
 export const HIGHLIGHT_COLORS: Record<
   HighlightColor,

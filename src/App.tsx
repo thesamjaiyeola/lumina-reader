@@ -19,12 +19,14 @@ import { LibraryScreen } from './components/LibraryScreen';
 import { EpubReader } from './components/EpubReader';
 import { PdfReader } from './components/PdfReader';
 import { HighlightsDrawer } from './components/HighlightsDrawer';
+import { AllNotesModal } from './components/AllNotesModal';
 
 export function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
   const [books, setBooks] = useState<BookRecord[]>([]);
+  const [allHighlights, setAllHighlights] = useState<HighlightRecord[]>([]);
   const [highlightCounts, setHighlightCounts] = useState<Record<string, number>>({});
 
   const [activeBook, setActiveBook] = useState<BookRecord | null>(null);
@@ -33,6 +35,7 @@ export function App() {
   const [activeBookmarks, setActiveBookmarks] = useState<BookmarkRecord[]>([]);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [allNotesOpen, setAllNotesOpen] = useState(false);
   const [drawerBook, setDrawerBook] = useState<BookRecord | null>(null);
   const [jumpTarget, setJumpTarget] = useState<HighlightRecord | null>(null);
 
@@ -56,14 +59,15 @@ export function App() {
 
   const refreshLibrary = useCallback(async () => {
     if (!user) return;
-    const [fetchedBooks, allHighlights] = await Promise.all([
+    const [fetchedBooks, fetchedHighlights] = await Promise.all([
       fetchBooks(user.id),
       fetchAllUserHighlights(user.id),
     ]);
     setBooks(fetchedBooks);
+    setAllHighlights(fetchedHighlights);
 
     const counts: Record<string, number> = {};
-    for (const h of allHighlights) {
+    for (const h of fetchedHighlights) {
       counts[h.book_id] = (counts[h.book_id] || 0) + 1;
     }
     setHighlightCounts(counts);
@@ -115,6 +119,7 @@ export function App() {
     selectedText: string;
     note: string;
     color: HighlightColor;
+    tags: string[];
     location: string;
     pageOrChapter: string;
   }) => {
@@ -126,6 +131,7 @@ export function App() {
       ...params,
     });
     setActiveHighlights((prev) => [...prev, created]);
+    setAllHighlights((prev) => [...prev, created]);
     setHighlightCounts((prev) => ({
       ...prev,
       [activeBook.id]: (prev[activeBook.id] || 0) + 1,
@@ -134,15 +140,17 @@ export function App() {
 
   const handleUpdateHighlight = async (
     id: string,
-    updates: { note?: string; color?: HighlightColor }
+    updates: { note?: string; color?: HighlightColor; tags?: string[] }
   ) => {
     const updated = await updateHighlight(id, updates);
     setActiveHighlights((prev) => prev.map((h) => (h.id === id ? updated : h)));
+    setAllHighlights((prev) => prev.map((h) => (h.id === id ? updated : h)));
   };
 
   const handleDeleteHighlight = async (id: string) => {
     await deleteHighlight(id);
     setActiveHighlights((prev) => prev.filter((h) => h.id !== id));
+    setAllHighlights((prev) => prev.filter((h) => h.id !== id));
     if (drawerBook) {
       setHighlightCounts((prev) => ({
         ...prev,
@@ -238,9 +246,11 @@ export function App() {
           user={user}
           books={books}
           highlightCounts={highlightCounts}
+          totalHighlights={allHighlights.length}
           onRefresh={refreshLibrary}
           onOpenBook={handleOpenBook}
           onOpenBookHighlights={handleOpenBookHighlightsFromLibrary}
+          onOpenAllNotes={() => setAllNotesOpen(true)}
         />
       )}
 
@@ -255,6 +265,15 @@ export function App() {
             setJumpTarget(h);
           }
         }}
+        onUpdateHighlight={handleUpdateHighlight}
+        onDeleteHighlight={handleDeleteHighlight}
+      />
+
+      <AllNotesModal
+        open={allNotesOpen}
+        onClose={() => setAllNotesOpen(false)}
+        books={books}
+        highlights={allHighlights}
         onUpdateHighlight={handleUpdateHighlight}
         onDeleteHighlight={handleDeleteHighlight}
       />

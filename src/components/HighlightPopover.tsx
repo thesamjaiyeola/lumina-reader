@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Check, MessageSquarePlus, X } from 'lucide-react';
 import { HIGHLIGHT_COLORS, type HighlightColor } from '../types';
+import { TagPicker } from './TagPicker';
 
 interface HighlightPopoverProps {
   selectedText: string;
   pageOrChapter: string;
-  onSave: (color: HighlightColor, note: string) => Promise<void>;
+  onSave: (color: HighlightColor, note: string, tags: string[]) => Promise<void>;
   onCancel: () => void;
 }
 
@@ -17,12 +18,13 @@ export function HighlightPopover({
 }: HighlightPopoverProps) {
   const [color, setColor] = useState<HighlightColor>('yellow');
   const [note, setNote] = useState('');
+  const [tags, setTags] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
   const handleSave = async () => {
     setSaving(true);
     try {
-      await onSave(color, note.trim());
+      await onSave(color, note.trim(), tags);
     } finally {
       setSaving(false);
     }
@@ -70,6 +72,10 @@ export function HighlightPopover({
             />
           );
         })}
+      </div>
+
+      <div className="mb-3">
+        <TagPicker selectedTags={tags} onChange={setTags} />
       </div>
 
       <textarea

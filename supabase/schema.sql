@@ -27,6 +27,7 @@ create table if not exists public.highlights (
   selected_text text not null,
   note text not null default '',
   color text not null default 'yellow' check (color in ('yellow', 'green', 'blue', 'pink')),
+  tags text[] not null default '{}',
   location text not null,
   page_or_chapter text not null default '',
   created_at timestamptz not null default now(),

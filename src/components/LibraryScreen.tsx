@@ -36,18 +36,22 @@ interface LibraryScreenProps {
   user: User;
   books: BookRecord[];
   highlightCounts: Record<string, number>;
+  totalHighlights: number;
   onRefresh: () => Promise<void>;
   onOpenBook: (book: BookRecord, data: ArrayBuffer) => void;
   onOpenBookHighlights: (book: BookRecord) => void;
+  onOpenAllNotes: () => void;
 }
 
 export function LibraryScreen({
   user,
   books,
   highlightCounts,
+  totalHighlights,
   onRefresh,
   onOpenBook,
   onOpenBookHighlights,
+  onOpenAllNotes,
 }: LibraryScreenProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [driveConnected, setDriveConnected] = useState(Boolean(getStoredDriveToken()));
@@ -246,6 +250,18 @@ export function LibraryScreen({
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              onClick={onOpenAllNotes}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-3 py-1.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25"
+              title="Search all highlights & notes across every book"
+            >
+              <Highlighter className="h-3.5 w-3.5 text-indigo-400" />
+              <span>All Notes</span>
+              <span className="rounded-md bg-indigo-600/40 px-1.5 py-0.5 text-[10px]">
+                {totalHighlights}
+              </span>
+            </button>
+
             {isGoogleDriveConfigured && (
               <button
                 onClick={handleConnectDrive}
