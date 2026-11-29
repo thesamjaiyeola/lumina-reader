@@ -2,15 +2,18 @@ import { useCallback, useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from './lib/supabase';
 import {
+  createBookmark,
   createHighlight,
+  deleteBookmark,
   deleteHighlight,
   fetchAllUserHighlights,
+  fetchBookmarks,
   fetchBooks,
   fetchHighlights,
   updateBookProgress,
   updateHighlight,
 } from './lib/database';
-import type { BookRecord, HighlightColor, HighlightRecord } from './types';
+import type { BookmarkRecord, BookRecord, HighlightColor, HighlightRecord } from './types';
 import { AuthScreen } from './components/AuthScreen';
 import { LibraryScreen } from './components/LibraryScreen';
 import { EpubReader } from './components/EpubReader';
@@ -27,6 +30,7 @@ export function App() {
   const [activeBook, setActiveBook] = useState<BookRecord | null>(null);
   const [activeFileData, setActiveFileData] = useState<ArrayBuffer | null>(null);
   const [activeHighlights, setActiveHighlights] = useState<HighlightRecord[]>([]);
+  const [activeBookmarks, setActiveBookmarks] = useState<BookmarkRecord[]>([]);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerBook, setDrawerBook] = useState<BookRecord | null>(null);
@@ -76,8 +80,12 @@ export function App() {
   }, [user, refreshLibrary]);
 
   const handleOpenBook = async (book: BookRecord, data: ArrayBuffer) => {
-    const hls = await fetchHighlights(book.id);
+    const [hls, bms] = await Promise.all([
+      fetchHighlights(book.id),
+      fetchBookmarks(book.id).catch(() => [] as BookmarkRecord[]),
+    ]);
     setActiveHighlights(hls);
+    setActiveBookmarks(bms);
     setActiveBook(book);
     setActiveFileData(data);
     setDrawerBook(book);
@@ -143,6 +151,28 @@ export function App() {
     }
   };
 
+  const handleToggleBookmark = async (location: string, label: string) => {
+    if (!user || !activeBook) return;
+    const existing = activeBookmarks.find((b) => b.location === location);
+    if (existing) {
+      await deleteBookmark(existing.id);
+      setActiveBookmarks((prev) => prev.filter((b) => b.id !== existing.id));
+    } else {
+      const created = await createBookmark({
+        userId: user.id,
+        bookId: activeBook.id,
+        location,
+        label,
+      });
+      setActiveBookmarks((prev) => [created, ...prev]);
+    }
+  };
+
+  const handleDeleteBookmark = async (id: string) => {
+    await deleteBookmark(id);
+    setActiveBookmarks((prev) => prev.filter((b) => b.id !== id));
+  };
+
   if (!authReady) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-slate-950 text-sm text-slate-400">
@@ -163,6 +193,7 @@ export function App() {
             book={activeBook}
             fileData={activeFileData}
             highlights={activeHighlights}
+            bookmarks={activeBookmarks}
             onBack={() => {
               setActiveBook(null);
               setActiveFileData(null);
@@ -170,6 +201,8 @@ export function App() {
             }}
             onSaveProgress={handleSaveProgress}
             onCreateHighlight={handleCreateHighlight}
+            onToggleBookmark={handleToggleBookmark}
+            onDeleteBookmark={handleDeleteBookmark}
             onOpenHighlights={() => {
               setDrawerBook(activeBook);
               setDrawerOpen(true);
@@ -182,6 +215,7 @@ export function App() {
             book={activeBook}
             fileData={activeFileData}
             highlights={activeHighlights}
+            bookmarks={activeBookmarks}
             onBack={() => {
               setActiveBook(null);
               setActiveFileData(null);
@@ -189,6 +223,8 @@ export function App() {
             }}
             onSaveProgress={handleSaveProgress}
             onCreateHighlight={handleCreateHighlight}
+            onToggleBookmark={handleToggleBookmark}
+            onDeleteBookmark={handleDeleteBookmark}
             onOpenHighlights={() => {
               setDrawerBook(activeBook);
               setDrawerOpen(true);

@@ -10,6 +10,7 @@ create table if not exists public.books (
   author text default '',
   format text not null check (format in ('pdf', 'epub')),
   drive_file_id text,
+  cover_url text,
   file_size bigint default 0,
   last_location text,
   progress numeric default 0,
@@ -54,3 +55,24 @@ create policy "Users manage their own highlights"
 grant usage on schema public to anon, authenticated;
 grant all on table public.books to authenticated;
 grant all on table public.highlights to authenticated;
+
+create table if not exists public.bookmarks (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  book_id uuid not null references public.books(id) on delete cascade,
+  location text not null,
+  label text not null default '',
+  created_at timestamptz not null default now(),
+  unique (user_id, book_id, location)
+);
+
+create index if not exists idx_bookmarks_book on public.bookmarks(book_id);
+alter table public.bookmarks enable row level security;
+
+create policy "Users manage their own bookmarks"
+  on public.bookmarks
+  for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+grant all on table public.bookmarks to authenticated;

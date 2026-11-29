@@ -17,8 +17,10 @@ import { computeFileFingerprint } from '../lib/fingerprint';
 import { cacheBookFile, getCachedBookFile, removeCachedBookFile } from '../lib/localCache';
 import {
   deleteBookRecord,
+  updateBookMetadata,
   upsertBook,
 } from '../lib/database';
+import { extractBookMetadata } from '../lib/bookMetadata';
 import {
   downloadBookFromDrive,
   getStoredDriveToken,
@@ -64,14 +66,18 @@ export function LibraryScreen({
       const fingerprint = await computeFileFingerprint(buffer);
       await cacheBookFile(fingerprint, buffer);
 
+      setBusyMessage('Extracting cover & book info...');
+      const meta = await extractBookMetadata(buffer, driveFile.format, cleanTitle);
+
       setBusyMessage('Syncing book metadata...');
       const book = await upsertBook({
         userId: user.id,
         fingerprint,
-        title: cleanTitle,
-        author: '',
+        title: meta.title,
+        author: meta.author,
         format: driveFile.format,
         driveFileId: driveFile.id,
+        coverUrl: meta.coverUrl,
         fileSize: driveFile.size || buffer.byteLength,
       });
 
@@ -135,14 +141,18 @@ export function LibraryScreen({
         }
       }
 
+      setBusyMessage('Extracting cover & book info...');
+      const meta = await extractBookMetadata(buffer, format, cleanTitle);
+
       setBusyMessage('Syncing book metadata...');
       const book = await upsertBook({
         userId: user.id,
         fingerprint,
-        title: cleanTitle,
-        author: '',
+        title: meta.title,
+        author: meta.author,
         format,
         driveFileId,
+        coverUrl: meta.coverUrl,
         fileSize: file.size,
       });
 
@@ -161,18 +171,35 @@ export function LibraryScreen({
     }
   };
 
+  const enrichCoverIfMissing = async (book: BookRecord, buffer: ArrayBuffer) => {
+    if (book.cover_url && book.author) return;
+    try {
+      const meta = await extractBookMetadata(buffer, book.format, book.title);
+      if (meta.coverUrl || meta.author) {
+        await updateBookMetadata(book.id, {
+          title: book.title || meta.title,
+          author: book.author || meta.author,
+          cover_url: book.cover_url || meta.coverUrl,
+        });
+      }
+    } catch {
+      // non-fatal
+    }
+  };
+
   const handleSelectBook = async (book: BookRecord) => {
     setErrorMsg(null);
     try {
       const cached = await getCachedBookFile(book.fingerprint);
       if (cached) {
+        enrichCoverIfMissing(book, cached);
         onOpenBook(book, cached);
         return;
       }
 
       if (!book.drive_file_id) {
         setErrorMsg(
-          `This book isn't cached on this device yet and wasn't uploaded to Google Drive. Tap "+ Add Book" and select the same ${book.format.toUpperCase()} file — your highlights will re-attach automatically!`
+          `This book isn't cached on this device yet and wasn't uploaded to Google Drive. Tap "Add from Device" and select the same ${book.format.toUpperCase()} file — your highlights will re-attach automatically!`
         );
         return;
       }
@@ -182,6 +209,7 @@ export function LibraryScreen({
       setDriveConnected(true);
       const buffer = await downloadBookFromDrive(token, book.drive_file_id);
       await cacheBookFile(book.fingerprint, buffer);
+      enrichCoverIfMissing(book, buffer);
       onOpenBook(book, buffer);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not open book.');
@@ -325,42 +353,63 @@ export function LibraryScreen({
                 >
                   <div
                     onClick={() => handleSelectBook(book)}
-                    className="cursor-pointer"
+                    className="flex cursor-pointer gap-3.5"
                   >
-                    <div className="mb-3 flex items-start justify-between gap-2">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold uppercase ${
-                          book.format === 'epub'
-                            ? 'bg-emerald-500/15 text-emerald-300'
-                            : 'bg-rose-500/15 text-rose-300'
-                        }`}
-                      >
-                        <FileText className="h-3 w-3" />
-                        {book.format}
-                      </span>
-
-                      {book.drive_file_id && (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-slate-400" title="Synced to Google Drive">
-                          <Cloud className="h-3 w-3 text-sky-400" />
-                          Drive
+                    {book.cover_url ? (
+                      <img
+                        src={book.cover_url}
+                        alt={book.title}
+                        className="h-24 w-16 shrink-0 rounded-xl border border-slate-700/70 object-cover shadow-md"
+                      />
+                    ) : (
+                      <div className="flex h-24 w-16 shrink-0 flex-col items-center justify-center rounded-xl border border-slate-700/60 bg-gradient-to-br from-indigo-950 to-slate-900 text-indigo-300">
+                        <BookOpen className="h-6 w-6 opacity-70" />
+                        <span className="mt-1 text-[9px] font-bold uppercase opacity-70">
+                          {book.format}
                         </span>
-                      )}
-                    </div>
-
-                    <h3 className="line-clamp-2 text-sm font-semibold text-white group-hover:text-indigo-300">
-                      {book.title}
-                    </h3>
-
-                    <div className="mt-3">
-                      <div className="mb-1 flex justify-between text-[11px] text-slate-400">
-                        <span>Progress</span>
-                        <span>{pct}%</span>
                       </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-                        <div
-                          className="h-full rounded-full bg-indigo-500"
-                          style={{ width: `${pct}%` }}
-                        />
+                    )}
+
+                    <div className="min-w-0 flex-1">
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                            book.format === 'epub'
+                              ? 'bg-emerald-500/15 text-emerald-300'
+                              : 'bg-rose-500/15 text-rose-300'
+                          }`}
+                        >
+                          <FileText className="h-2.5 w-2.5" />
+                          {book.format}
+                        </span>
+
+                        {book.drive_file_id && (
+                          <span className="inline-flex items-center gap-1 text-[10px] text-slate-400" title="Synced to Google Drive">
+                            <Cloud className="h-3 w-3 text-sky-400" />
+                            Drive
+                          </span>
+                        )}
+                      </div>
+
+                      <h3 className="line-clamp-2 text-sm font-semibold text-white group-hover:text-indigo-300">
+                        {book.title}
+                      </h3>
+
+                      {book.author && (
+                        <p className="mt-0.5 truncate text-xs text-slate-400">{book.author}</p>
+                      )}
+
+                      <div className="mt-2.5">
+                        <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                          <span>Progress</span>
+                          <span>{pct}%</span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                          <div
+                            className="h-full rounded-full bg-indigo-500"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>

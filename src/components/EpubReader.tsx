@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import ePub, { type Book, type NavItem, type Rendition } from 'epubjs';
 import {
   ArrowLeft,
+  Bookmark,
   BookOpen,
   ChevronLeft,
   ChevronRight,
@@ -9,22 +10,27 @@ import {
   List,
   Minus,
   Plus,
+  Search,
   Sun,
   X,
 } from 'lucide-react';
 import {
   HIGHLIGHT_COLORS,
+  type BookmarkRecord,
   type BookRecord,
   type HighlightColor,
   type HighlightRecord,
   type ReaderTheme,
 } from '../types';
 import { HighlightPopover } from './HighlightPopover';
+import { BookmarksModal } from './BookmarksModal';
+import { SearchModal, type SearchResultItem } from './SearchModal';
 
 interface EpubReaderProps {
   book: BookRecord;
   fileData: ArrayBuffer;
   highlights: HighlightRecord[];
+  bookmarks: BookmarkRecord[];
   onBack: () => void;
   onSaveProgress: (location: string, progress: number) => void;
   onCreateHighlight: (params: {
@@ -34,6 +40,8 @@ interface EpubReaderProps {
     location: string;
     pageOrChapter: string;
   }) => Promise<void>;
+  onToggleBookmark: (location: string, label: string) => Promise<void>;
+  onDeleteBookmark: (id: string) => Promise<void>;
   onOpenHighlights: () => void;
   jumpTarget: HighlightRecord | null;
   onClearJumpTarget: () => void;
@@ -49,9 +57,12 @@ export function EpubReader({
   book,
   fileData,
   highlights,
+  bookmarks,
   onBack,
   onSaveProgress,
   onCreateHighlight,
+  onToggleBookmark,
+  onDeleteBookmark,
   onOpenHighlights,
   jumpTarget,
   onClearJumpTarget,
@@ -65,7 +76,10 @@ export function EpubReader({
   const [fontSize, setFontSize] = useState(105);
   const [toc, setToc] = useState<NavItem[]>([]);
   const [tocOpen, setTocOpen] = useState(false);
+  const [bookmarksOpen, setBookmarksOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [currentChapter, setCurrentChapter] = useState('');
+  const [currentCfi, setCurrentCfi] = useState(book.last_location || '');
   const [progressPct, setProgressPct] = useState(Math.round((book.progress || 0) * 100));
   const [pendingSelection, setPendingSelection] = useState<{
     text: string;
@@ -98,6 +112,48 @@ export function EpubReader({
     rendition.themes.select(theme);
     rendition.themes.fontSize(`${fontSize}%`);
 
+    // Tap-zone & swipe page turns inside the EPUB iframe
+    rendition.hooks.content.register((contents: { document: Document; window: Window }) => {
+      const doc = contents.document;
+      let startX = 0;
+      let startY = 0;
+      let startTime = 0;
+
+      doc.addEventListener('touchstart', (e: TouchEvent) => {
+        if (e.touches.length !== 1) return;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        startTime = Date.now();
+      });
+
+      doc.addEventListener('touchend', (e: TouchEvent) => {
+        if (e.changedTouches.length !== 1) return;
+        const sel = contents.window.getSelection();
+        if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
+
+        const dx = e.changedTouches[0].clientX - startX;
+        const dy = e.changedTouches[0].clientY - startY;
+        const dt = Date.now() - startTime;
+
+        if (Math.abs(dx) > 50 && Math.abs(dy) < 45 && dt < 500) {
+          if (dx < 0) rendition.next();
+          else rendition.prev();
+        }
+      });
+
+      doc.addEventListener('click', (e: MouseEvent) => {
+        const sel = contents.window.getSelection();
+        if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('a')) return; // let links work normally
+        const width = contents.window.innerWidth || doc.documentElement.clientWidth;
+        if (!width) return;
+        const relX = e.clientX / width;
+        if (relX < 0.16) rendition.prev();
+        else if (relX > 0.84) rendition.next();
+      });
+    });
+
     rendition.display(book.last_location || undefined);
 
     epubBook.loaded.navigation.then((nav) => {
@@ -112,6 +168,7 @@ export function EpubReader({
     rendition.on('relocated', (loc: { start: { cfi: string; href: string } }) => {
       const cfi = loc?.start?.cfi;
       if (!cfi) return;
+      setCurrentCfi(cfi);
       const pct = epubBook.locations.length()
         ? epubBook.locations.percentageFromCfi(cfi)
         : 0;
@@ -137,6 +194,7 @@ export function EpubReader({
     });
 
     const handleKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'ArrowRight') rendition.next();
       if (e.key === 'ArrowLeft') rendition.prev();
     };
@@ -165,7 +223,6 @@ export function EpubReader({
 
     const currentCfis = new Set(highlights.map((h) => h.location));
 
-    // Remove deleted annotations
     for (const cfi of renderedCfisRef.current) {
       if (!currentCfis.has(cfi)) {
         try {
@@ -177,7 +234,6 @@ export function EpubReader({
       }
     }
 
-    // Add new annotations
     for (const h of highlights) {
       if (!renderedCfisRef.current.has(h.location)) {
         const fill = HIGHLIGHT_COLORS[h.color]?.epubFill ?? HIGHLIGHT_COLORS.yellow.epubFill;
@@ -220,14 +276,60 @@ export function EpubReader({
     setPendingSelection(null);
   };
 
+  const handleSearchEpub = async (query: string): Promise<SearchResultItem[]> => {
+    const epubBook = epubBookRef.current;
+    if (!epubBook) return [];
+
+    const spineItems = (epubBook.spine as unknown as {
+      spineItems: Array<{
+        href: string;
+        load: (loader: unknown) => Promise<unknown>;
+        find: (q: string) => Array<{ cfi: string; excerpt: string }>;
+        unload: () => void;
+      }>;
+    }).spineItems;
+
+    const results: SearchResultItem[] = [];
+    const loader = epubBook.load.bind(epubBook);
+
+    for (let i = 0; i < spineItems.length; i++) {
+      const section = spineItems[i];
+      try {
+        await section.load(loader);
+        const found = section.find(query) || [];
+        const tocMatch = epubBook.navigation?.toc?.find((t) =>
+          section.href.includes(t.href.split('#')[0])
+        );
+        const sectionLabel = tocMatch?.label?.trim() || `Section ${i + 1}`;
+        for (const match of found) {
+          results.push({
+            id: `${i}-${match.cfi}`,
+            label: sectionLabel,
+            excerpt: match.excerpt.trim(),
+            target: match.cfi,
+          });
+          if (results.length >= 40) break;
+        }
+        section.unload();
+      } catch {
+        // skip unreadable section
+      }
+      if (results.length >= 40) break;
+    }
+
+    return results;
+  };
+
+  const isBookmarked = Boolean(currentCfi && bookmarks.some((b) => b.location === currentCfi));
+
   return (
     <div
       className="flex h-dvh flex-col overflow-hidden"
       style={{ backgroundColor: THEME_STYLES[theme].bg, color: THEME_STYLES[theme].fg }}
     >
       {/* Top Toolbar */}
-      <header className="flex items-center justify-between border-b border-slate-700/30 bg-slate-950/90 px-3 py-2.5 text-slate-100 backdrop-blur-md">
-        <div className="flex min-w-0 items-center gap-2">
+      <header className="flex items-center justify-between border-b border-slate-700/30 bg-slate-950/90 px-2.5 py-2.5 text-slate-100 backdrop-blur-md">
+        <div className="flex min-w-0 items-center gap-1.5">
           <button
             onClick={onBack}
             className="rounded-xl p-2 text-slate-300 hover:bg-slate-800 hover:text-white"
@@ -244,6 +346,35 @@ export function EpubReader({
         </div>
 
         <div className="flex items-center gap-1">
+          <button
+            onClick={() => setSearchOpen(true)}
+            className="rounded-xl p-2 text-slate-300 hover:bg-slate-800 hover:text-white"
+            title="Search in book"
+          >
+            <Search className="h-4 w-4" />
+          </button>
+          <button
+            onClick={() => {
+              if (currentCfi) {
+                onToggleBookmark(currentCfi, `${currentChapter || 'Page'} (${progressPct}%)`);
+              }
+            }}
+            className={`rounded-xl p-2 transition ${
+              isBookmarked
+                ? 'bg-amber-500/20 text-amber-400'
+                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+            }`}
+            title={isBookmarked ? 'Remove bookmark' : 'Bookmark this page'}
+          >
+            <Bookmark className={`h-4 w-4 ${isBookmarked ? 'fill-amber-400' : ''}`} />
+          </button>
+          <button
+            onClick={() => setBookmarksOpen(true)}
+            className="rounded-xl px-1.5 py-1.5 text-xs font-medium text-amber-300 hover:bg-slate-800"
+            title="All bookmarks"
+          >
+            {bookmarks.length}
+          </button>
           <button
             onClick={() => setTocOpen(true)}
             className="rounded-xl p-2 text-slate-300 hover:bg-slate-800 hover:text-white"
@@ -274,7 +405,7 @@ export function EpubReader({
           </button>
           <button
             onClick={onOpenHighlights}
-            className="relative inline-flex items-center gap-1.5 rounded-xl bg-indigo-600/90 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+            className="relative inline-flex items-center gap-1.5 rounded-xl bg-indigo-600/90 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
           >
             <Highlighter className="h-3.5 w-3.5" />
             <span>{highlights.length}</span>
@@ -347,6 +478,21 @@ export function EpubReader({
           onCancel={() => setPendingSelection(null)}
         />
       )}
+
+      <BookmarksModal
+        open={bookmarksOpen}
+        onClose={() => setBookmarksOpen(false)}
+        bookmarks={bookmarks}
+        onJump={(bm) => renditionRef.current?.display(bm.location)}
+        onDelete={onDeleteBookmark}
+      />
+
+      <SearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onSearch={handleSearchEpub}
+        onSelectResult={(r) => renditionRef.current?.display(r.target)}
+      />
     </div>
   );
 }

@@ -12,6 +12,7 @@ export interface BookRecord {
   author: string;
   format: BookFormat;
   drive_file_id: string | null;
+  cover_url?: string | null;
   file_size: number;
   last_location: string | null;
   progress: number;
@@ -43,6 +44,15 @@ export interface HighlightRecord {
   page_or_chapter: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface BookmarkRecord {
+  id: string;
+  user_id: string;
+  book_id: string;
+  location: string;
+  label: string;
+  created_at: string;
 }
 
 export const HIGHLIGHT_COLORS: Record<
