@@ -50,3 +50,7 @@ create policy "Users manage their own highlights"
   for all
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
+
+grant usage on schema public to anon, authenticated;
+grant all on table public.books to authenticated;
+grant all on table public.highlights to authenticated;
