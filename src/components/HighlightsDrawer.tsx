@@ -7,12 +7,14 @@ import {
   Hash,
   MapPin,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import { HIGHLIGHT_COLORS, type HighlightColor, type HighlightRecord } from '../types';
 import { exportHighlightsToDocx, formatHighlightsAsText } from '../lib/exportNotes';
 import { TagPicker } from './TagPicker';
+import { AiAssistantModal } from './AiAssistantModal';
 
 interface HighlightsDrawerProps {
   open: boolean;
@@ -46,6 +48,7 @@ export function HighlightsDrawer({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editNote, setEditNote] = useState('');
   const [editTags, setEditTags] = useState<string[]>([]);
+  const [aiHighlight, setAiHighlight] = useState<HighlightRecord | null>(null);
 
   if (!open) return null;
 
@@ -228,6 +231,14 @@ export function HighlightsDrawer({
 
                     <div className="flex items-center gap-1">
                       <button
+                        onClick={() => setAiHighlight(h)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/15 px-2 py-1 text-[11px] font-medium text-indigo-300 hover:bg-indigo-500/25"
+                        title="AI Explain, Summarize & Flashcards"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        AI
+                      </button>
+                      <button
                         onClick={() => startEdit(h)}
                         className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
                         title="Edit note & tags"
@@ -302,6 +313,12 @@ export function HighlightsDrawer({
           )}
         </div>
       </div>
+
+      <AiAssistantModal
+        highlight={aiHighlight}
+        bookTitle={bookTitle}
+        onClose={() => setAiHighlight(null)}
+      />
     </div>
   );
 }

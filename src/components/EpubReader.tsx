@@ -6,11 +6,15 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  Headphones,
   Highlighter,
   List,
   Minus,
+  Pause,
+  Play,
   Plus,
   Search,
+  Square,
   Sun,
   X,
 } from 'lucide-react';
@@ -82,6 +86,13 @@ export function EpubReader({
   const [currentChapter, setCurrentChapter] = useState('');
   const [currentCfi, setCurrentCfi] = useState(book.last_location || '');
   const [progressPct, setProgressPct] = useState(Math.round((book.progress || 0) * 100));
+  const [ttsOpen, setTtsOpen] = useState(false);
+  const [ttsPlaying, setTtsPlaying] = useState(false);
+  const [ttsRate, setTtsRate] = useState(1);
+  const [ttsChunkIndex, setTtsChunkIndex] = useState(0);
+  const [ttsTotalChunks, setTtsTotalChunks] = useState(0);
+  const ttsChunksRef = useRef<string[]>([]);
+  const ttsActiveRef = useRef(false);
   const [pendingSelection, setPendingSelection] = useState<{
     text: string;
     cfiRange: string;
@@ -204,6 +215,8 @@ export function EpubReader({
     return () => {
       window.clearTimeout(progressTimer);
       window.removeEventListener('keydown', handleKey);
+      ttsActiveRef.current = false;
+      window.speechSynthesis?.cancel();
       renderedCfisRef.current.clear();
       epubBook.destroy();
     };
@@ -322,6 +335,89 @@ export function EpubReader({
     return results;
   };
 
+  const stopTts = () => {
+    ttsActiveRef.current = false;
+    setTtsPlaying(false);
+    setTtsChunkIndex(0);
+    window.speechSynthesis?.cancel();
+  };
+
+  const speakChunk = (index: number, rate: number) => {
+    const chunks = ttsChunksRef.current;
+    if (!ttsActiveRef.current || index >= chunks.length) {
+      ttsActiveRef.current = false;
+      setTtsPlaying(false);
+      return;
+    }
+    setTtsChunkIndex(index);
+    const utterance = new SpeechSynthesisUtterance(chunks[index]);
+    utterance.rate = rate;
+    utterance.onend = () => {
+      if (ttsActiveRef.current) {
+        speakChunk(index + 1, rate);
+      }
+    };
+    utterance.onerror = () => {
+      ttsActiveRef.current = false;
+      setTtsPlaying(false);
+    };
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const startTts = () => {
+    if (!('speechSynthesis' in window)) return;
+    const rendition = renditionRef.current;
+    if (!rendition) return;
+
+    const contentsList = rendition.getContents() as unknown as Array<{
+      document?: Document;
+    }>;
+    const rawText = contentsList?.[0]?.document?.body?.innerText || '';
+    const sentences = rawText
+      .replace(/\s+/g, ' ')
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+
+    if (sentences.length === 0) return;
+
+    // Group short sentences into ~200-char chunks for smooth mobile playback
+    const chunks: string[] = [];
+    let current = '';
+    for (const s of sentences) {
+      if ((current + ' ' + s).length > 220 && current) {
+        chunks.push(current.trim());
+        current = s;
+      } else {
+        current = current ? `${current} ${s}` : s;
+      }
+    }
+    if (current.trim()) chunks.push(current.trim());
+
+    window.speechSynthesis.cancel();
+    ttsChunksRef.current = chunks;
+    setTtsTotalChunks(chunks.length);
+    ttsActiveRef.current = true;
+    setTtsPlaying(true);
+    setTtsOpen(true);
+    speakChunk(0, ttsRate);
+  };
+
+  const toggleTtsPlayPause = () => {
+    if (!('speechSynthesis' in window)) return;
+    if (ttsPlaying) {
+      ttsActiveRef.current = false;
+      window.speechSynthesis.cancel();
+      setTtsPlaying(false);
+    } else if (ttsChunksRef.current.length > 0) {
+      ttsActiveRef.current = true;
+      setTtsPlaying(true);
+      speakChunk(ttsChunkIndex, ttsRate);
+    } else {
+      startTts();
+    }
+  };
+
   const isBookmarked = Boolean(currentCfi && bookmarks.some((b) => b.location === currentCfi));
 
   return (
@@ -348,6 +444,24 @@ export function EpubReader({
         </div>
 
         <div className="flex items-center gap-1">
+          <button
+            onClick={() => {
+              if (ttsOpen) {
+                stopTts();
+                setTtsOpen(false);
+              } else {
+                startTts();
+              }
+            }}
+            className={`rounded-xl p-2 transition ${
+              ttsOpen
+                ? 'bg-emerald-500/20 text-emerald-400'
+                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+            }`}
+            title="Read Aloud (Text-to-Speech)"
+          >
+            <Headphones className="h-4 w-4" />
+          </button>
           <button
             onClick={() => setSearchOpen(true)}
             className="rounded-xl p-2 text-slate-300 hover:bg-slate-800 hover:text-white"
@@ -433,6 +547,56 @@ export function EpubReader({
         >
           <ChevronRight className="h-5 w-5" />
         </button>
+
+        {/* Read Aloud Mini-Player */}
+        {ttsOpen && (
+          <div className="fixed inset-x-3 bottom-4 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-slate-700/80 bg-slate-950/95 px-4 py-2.5 text-slate-100 shadow-2xl backdrop-blur-md">
+            <div className="flex items-center gap-2">
+              <button
+                onClick={toggleTtsPlayPause}
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-white hover:bg-emerald-500"
+                title={ttsPlaying ? 'Pause' : 'Play'}
+              >
+                {ttsPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+              </button>
+              <button
+                onClick={() => {
+                  stopTts();
+                  setTtsOpen(false);
+                }}
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700"
+                title="Stop Read Aloud"
+              >
+                <Square className="h-3.5 w-3.5" />
+              </button>
+              <div className="ml-1">
+                <p className="text-xs font-semibold text-white">Read Aloud</p>
+                <p className="text-[11px] text-slate-400">
+                  Part {Math.min(ttsChunkIndex + 1, Math.max(1, ttsTotalChunks))} of {ttsTotalChunks}
+                </p>
+              </div>
+            </div>
+
+            <select
+              value={ttsRate}
+              onChange={(e) => {
+                const newRate = Number(e.target.value);
+                setTtsRate(newRate);
+                if (ttsPlaying) {
+                  window.speechSynthesis.cancel();
+                  speakChunk(ttsChunkIndex, newRate);
+                }
+              }}
+              className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 focus:outline-none"
+            >
+              <option value={0.8}>0.8x</option>
+              <option value={1}>1.0x</option>
+              <option value={1.25}>1.25x</option>
+              <option value={1.5}>1.5x</option>
+              <option value={1.8}>1.8x</option>
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Table of Contents Modal */}

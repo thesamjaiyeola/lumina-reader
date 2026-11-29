@@ -77,3 +77,22 @@ create policy "Users manage their own bookmarks"
   with check (auth.uid() = user_id);
 
 grant all on table public.bookmarks to authenticated;
+
+create table if not exists public.reading_days (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  read_date date not null default current_date,
+  created_at timestamptz not null default now(),
+  unique (user_id, read_date)
+);
+
+create index if not exists idx_reading_days_user on public.reading_days(user_id);
+alter table public.reading_days enable row level security;
+
+create policy "Users manage their own reading days"
+  on public.reading_days
+  for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+grant all on table public.reading_days to authenticated;

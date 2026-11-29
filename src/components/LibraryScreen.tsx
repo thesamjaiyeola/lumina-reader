@@ -3,9 +3,11 @@ import type { User } from '@supabase/supabase-js';
 import {
   BookMarked,
   BookOpen,
+  CheckCircle2,
   Cloud,
   CloudOff,
   FileText,
+  Flame,
   Highlighter,
   LogOut,
   Plus,
@@ -37,6 +39,7 @@ interface LibraryScreenProps {
   books: BookRecord[];
   highlightCounts: Record<string, number>;
   totalHighlights: number;
+  readingStreak: number;
   onRefresh: () => Promise<void>;
   onOpenBook: (book: BookRecord, data: ArrayBuffer) => void;
   onOpenBookHighlights: (book: BookRecord) => void;
@@ -48,6 +51,7 @@ export function LibraryScreen({
   books,
   highlightCounts,
   totalHighlights,
+  readingStreak,
   onRefresh,
   onOpenBook,
   onOpenBookHighlights,
@@ -299,6 +303,45 @@ export function LibraryScreen({
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-6">
+        {/* Reading Stats Strip */}
+        <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-2xl border border-slate-800/90 bg-slate-900/60 px-4 py-3">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-amber-300">
+              <Flame className="h-3.5 w-3.5" />
+              Reading Streak
+            </div>
+            <p className="mt-1 text-xl font-bold text-white">
+              {readingStreak} {readingStreak === 1 ? 'day' : 'days'}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-slate-800/90 bg-slate-900/60 px-4 py-3">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-300">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Books Finished
+            </div>
+            <p className="mt-1 text-xl font-bold text-white">
+              {books.filter((b) => (b.progress || 0) >= 0.95).length}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-slate-800/90 bg-slate-900/60 px-4 py-3">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-sky-300">
+              <BookOpen className="h-3.5 w-3.5" />
+              Library Books
+            </div>
+            <p className="mt-1 text-xl font-bold text-white">{books.length}</p>
+          </div>
+          <div
+            onClick={onOpenAllNotes}
+            className="cursor-pointer rounded-2xl border border-slate-800/90 bg-slate-900/60 px-4 py-3 transition hover:border-indigo-500/50"
+          >
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-indigo-300">
+              <Highlighter className="h-3.5 w-3.5" />
+              Total Highlights
+            </div>
+            <p className="mt-1 text-xl font-bold text-white">{totalHighlights}</p>
+          </div>
+        </div>
+
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-xl font-bold text-white">My Bookshelf</h2>

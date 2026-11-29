@@ -10,6 +10,8 @@ import {
   fetchBookmarks,
   fetchBooks,
   fetchHighlights,
+  fetchReadingStreak,
+  recordReadingDay,
   updateBookProgress,
   updateHighlight,
 } from './lib/database';
@@ -28,6 +30,7 @@ export function App() {
   const [books, setBooks] = useState<BookRecord[]>([]);
   const [allHighlights, setAllHighlights] = useState<HighlightRecord[]>([]);
   const [highlightCounts, setHighlightCounts] = useState<Record<string, number>>({});
+  const [readingStreak, setReadingStreak] = useState(0);
 
   const [activeBook, setActiveBook] = useState<BookRecord | null>(null);
   const [activeFileData, setActiveFileData] = useState<ArrayBuffer | null>(null);
@@ -59,12 +62,14 @@ export function App() {
 
   const refreshLibrary = useCallback(async () => {
     if (!user) return;
-    const [fetchedBooks, fetchedHighlights] = await Promise.all([
+    const [fetchedBooks, fetchedHighlights, streak] = await Promise.all([
       fetchBooks(user.id),
       fetchAllUserHighlights(user.id),
+      fetchReadingStreak(user.id).catch(() => 0),
     ]);
     setBooks(fetchedBooks);
     setAllHighlights(fetchedHighlights);
+    setReadingStreak(streak);
 
     const counts: Record<string, number> = {};
     for (const h of fetchedHighlights) {
@@ -84,6 +89,9 @@ export function App() {
   }, [user, refreshLibrary]);
 
   const handleOpenBook = async (book: BookRecord, data: ArrayBuffer) => {
+    if (user) {
+      recordReadingDay(user.id).catch(() => {});
+    }
     const [hls, bms] = await Promise.all([
       fetchHighlights(book.id),
       fetchBookmarks(book.id).catch(() => [] as BookmarkRecord[]),
@@ -247,6 +255,7 @@ export function App() {
           books={books}
           highlightCounts={highlightCounts}
           totalHighlights={allHighlights.length}
+          readingStreak={readingStreak}
           onRefresh={refreshLibrary}
           onOpenBook={handleOpenBook}
           onOpenBookHighlights={handleOpenBookHighlightsFromLibrary}

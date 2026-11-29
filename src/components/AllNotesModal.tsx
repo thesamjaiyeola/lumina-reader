@@ -7,6 +7,7 @@ import {
   FileDown,
   Hash,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ import {
   formatCrossBookHighlightsAsText,
 } from '../lib/exportNotes';
 import { TagPicker } from './TagPicker';
+import { AiAssistantModal } from './AiAssistantModal';
 
 interface AllNotesModalProps {
   open: boolean;
@@ -51,6 +53,7 @@ export function AllNotesModal({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editNote, setEditNote] = useState('');
   const [editTags, setEditTags] = useState<string[]>([]);
+  const [aiHighlight, setAiHighlight] = useState<HighlightRecord | null>(null);
 
   if (!open) return null;
 
@@ -263,6 +266,14 @@ export function AllNotesModal({
 
                     <div className="flex shrink-0 items-center gap-1">
                       <button
+                        onClick={() => setAiHighlight(h)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/15 px-2 py-1 text-[11px] font-medium text-indigo-300 hover:bg-indigo-500/25"
+                        title="AI Explain, Summarize & Flashcards"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        AI
+                      </button>
+                      <button
                         onClick={() => startEdit(h)}
                         className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
                         title="Edit note & tags"
@@ -337,6 +348,12 @@ export function AllNotesModal({
           )}
         </div>
       </div>
+
+      <AiAssistantModal
+        highlight={aiHighlight}
+        bookTitle={aiHighlight ? booksById[aiHighlight.book_id]?.title : undefined}
+        onClose={() => setAiHighlight(null)}
+      />
     </div>
   );
 }

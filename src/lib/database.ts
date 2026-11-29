@@ -247,3 +247,42 @@ export async function deleteBookmark(bookmarkId: string): Promise<void> {
   const { error } = await supabase.from('bookmarks').delete().eq('id', bookmarkId);
   if (error) throw error;
 }
+
+export async function recordReadingDay(userId: string): Promise<void> {
+  if (!supabase) return;
+  const today = new Date().toISOString().slice(0, 10);
+  await supabase
+    .from('reading_days')
+    .upsert({ user_id: userId, read_date: today }, { onConflict: 'user_id,read_date' });
+}
+
+export async function fetchReadingStreak(userId: string): Promise<number> {
+  if (!supabase) return 0;
+  const { data, error } = await supabase
+    .from('reading_days')
+    .select('read_date')
+    .eq('user_id', userId)
+    .order('read_date', { ascending: false })
+    .limit(365);
+
+  if (error || !data || data.length === 0) return 0;
+
+  const dates = new Set(data.map((r) => String(r.read_date)));
+  const today = new Date();
+  const todayStr = today.toISOString().slice(0, 10);
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const yesterdayStr = yesterday.toISOString().slice(0, 10);
+
+  if (!dates.has(todayStr) && !dates.has(yesterdayStr)) {
+    return 0;
+  }
+
+  let streak = 0;
+  const cursor = new Date(dates.has(todayStr) ? today : yesterday);
+  while (dates.has(cursor.toISOString().slice(0, 10))) {
+    streak += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return streak;
+}
