@@ -25,8 +25,10 @@ import {
   isGoogleDriveConfigured,
   requestDriveAccessToken,
   uploadBookToDrive,
+  type DriveEbookFile,
 } from '../lib/googleDrive';
 import { supabase } from '../lib/supabase';
+import { DriveBrowserModal } from './DriveBrowserModal';
 
 interface LibraryScreenProps {
   user: User;
@@ -47,8 +49,38 @@ export function LibraryScreen({
 }: LibraryScreenProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [driveConnected, setDriveConnected] = useState(Boolean(getStoredDriveToken()));
+  const [driveModalOpen, setDriveModalOpen] = useState(false);
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handleImportFromDrive = async (driveFile: DriveEbookFile) => {
+    const cleanTitle = driveFile.name.replace(/\.(pdf|epub)$/i, '');
+    setErrorMsg(null);
+    setBusyMessage(`Downloading "${cleanTitle}" from Google Drive...`);
+    try {
+      const token = await requestDriveAccessToken(!getStoredDriveToken());
+      setDriveConnected(true);
+      const buffer = await downloadBookFromDrive(token, driveFile.id);
+      const fingerprint = await computeFileFingerprint(buffer);
+      await cacheBookFile(fingerprint, buffer);
+
+      setBusyMessage('Syncing book metadata...');
+      const book = await upsertBook({
+        userId: user.id,
+        fingerprint,
+        title: cleanTitle,
+        author: '',
+        format: driveFile.format,
+        driveFileId: driveFile.id,
+        fileSize: driveFile.size || buffer.byteLength,
+      });
+
+      await onRefresh();
+      onOpenBook(book, buffer);
+    } finally {
+      setBusyMessage(null);
+    }
+  };
 
   const handleConnectDrive = async () => {
     setErrorMsg(null);
@@ -231,7 +263,7 @@ export function LibraryScreen({
             </p>
           </div>
 
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
             <input
               ref={fileInputRef}
               type="file"
@@ -239,13 +271,23 @@ export function LibraryScreen({
               onChange={handleFileUpload}
               className="hidden"
             />
+            {isGoogleDriveConfigured && (
+              <button
+                onClick={() => setDriveModalOpen(true)}
+                disabled={Boolean(busyMessage)}
+                className="inline-flex items-center gap-2 rounded-2xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-semibold text-slate-100 transition hover:bg-slate-800 disabled:opacity-50"
+              >
+                <Cloud className="h-4 w-4 text-sky-400" />
+                From Google Drive
+              </button>
+            )}
             <button
               onClick={() => fileInputRef.current?.click()}
               disabled={Boolean(busyMessage)}
               className="inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-950/50 transition hover:bg-indigo-500 disabled:opacity-50"
             >
               <Plus className="h-4 w-4" />
-              Add PDF or EPUB
+              Add from Device
             </button>
           </div>
         </div>
@@ -346,6 +388,15 @@ export function LibraryScreen({
           </div>
         )}
       </main>
+
+      <DriveBrowserModal
+        open={driveModalOpen}
+        onClose={() => setDriveModalOpen(false)}
+        existingDriveIds={
+          new Set(books.map((b) => b.drive_file_id).filter((id): id is string => Boolean(id)))
+        }
+        onImportDriveFile={handleImportFromDrive}
+      />
     </div>
   );
 }

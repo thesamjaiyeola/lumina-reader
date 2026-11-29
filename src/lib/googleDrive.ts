@@ -1,5 +1,6 @@
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
-const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const DRIVE_SCOPE =
+  'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly';
 const FOLDER_NAME = 'Lumina Reader Books';
 
 const TOKEN_STORAGE_KEY = 'lumina_gdrive_token';
@@ -186,4 +187,75 @@ export async function deleteBookFromDrive(accessToken: string, fileId: string): 
     if (res.status === 401) clearDriveToken();
     throw new Error('Failed to remove file from Google Drive.');
   }
+}
+
+export interface DriveEbookFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  modifiedTime: string;
+  format: 'pdf' | 'epub';
+}
+
+export async function listDriveEbooks(
+  accessToken: string,
+  searchTerm = ''
+): Promise<DriveEbookFile[]> {
+  const safeSearch = searchTerm.trim().replace(/'/g, "\\'");
+  const baseFilter =
+    "(mimeType='application/pdf' or mimeType='application/epub+zip' or name contains '.pdf' or name contains '.epub') and trashed=false";
+  const q = safeSearch ? `${baseFilter} and name contains '${safeSearch}'` : baseFilter;
+
+  const params = new URLSearchParams({
+    q,
+    fields: 'files(id,name,mimeType,size,modifiedTime)',
+    orderBy: 'modifiedTime desc',
+    pageSize: '60',
+  });
+
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      clearDriveToken();
+    }
+    throw new Error(
+      res.status === 403
+        ? 'Please reconnect Google Drive to grant read access to your existing books.'
+        : 'Could not list files from Google Drive.'
+    );
+  }
+
+  const data = (await res.json()) as {
+    files?: Array<{
+      id: string;
+      name: string;
+      mimeType?: string;
+      size?: string;
+      modifiedTime?: string;
+    }>;
+  };
+
+  return (data.files ?? [])
+    .map((f): DriveEbookFile | null => {
+      const lower = f.name.toLowerCase();
+      const format = lower.endsWith('.epub') || f.mimeType === 'application/epub+zip'
+        ? 'epub'
+        : lower.endsWith('.pdf') || f.mimeType === 'application/pdf'
+        ? 'pdf'
+        : null;
+      if (!format) return null;
+      return {
+        id: f.id,
+        name: f.name,
+        mimeType: f.mimeType || (format === 'pdf' ? 'application/pdf' : 'application/epub+zip'),
+        size: Number(f.size || 0),
+        modifiedTime: f.modifiedTime || '',
+        format,
+      };
+    })
+    .filter((item): item is DriveEbookFile => item !== null);
 }
