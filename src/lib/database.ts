@@ -214,6 +214,18 @@ export async function fetchBookmarks(bookId: string): Promise<BookmarkRecord[]> 
   return (data ?? []) as BookmarkRecord[];
 }
 
+export async function fetchAllUserBookmarks(userId: string): Promise<BookmarkRecord[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('bookmarks')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+
+  if (error) throw error;
+  return (data ?? []) as BookmarkRecord[];
+}
+
 export async function createBookmark(params: {
   userId: string;
   bookId: string;

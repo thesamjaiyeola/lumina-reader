@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  WifiOff,
 } from 'lucide-react';
 import type { BookFormat, BookRecord } from '../types';
 import { computeFileFingerprint } from '../lib/fingerprint';
@@ -44,6 +45,9 @@ interface LibraryScreenProps {
   highlightCounts: Record<string, number>;
   totalHighlights: number;
   readingStreak: number;
+  isOnline: boolean;
+  pendingSyncCount: number;
+  isSyncing: boolean;
   onRefresh: () => Promise<void>;
   onOpenBook: (book: BookRecord, data: ArrayBuffer) => void;
   onOpenBookHighlights: (book: BookRecord) => void;
@@ -56,6 +60,9 @@ export function LibraryScreen({
   highlightCounts,
   totalHighlights,
   readingStreak,
+  isOnline,
+  pendingSyncCount,
+  isSyncing,
   onRefresh,
   onOpenBook,
   onOpenBookHighlights,
@@ -313,6 +320,38 @@ export function LibraryScreen({
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-6">
+        {/* Offline / Sync Status Banner */}
+        {(!isOnline || pendingSyncCount > 0 || isSyncing) && (
+          <div
+            className={`mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs ${
+              !isOnline
+                ? 'border-amber-500/35 bg-amber-500/10 text-amber-200'
+                : 'border-indigo-500/35 bg-indigo-500/10 text-indigo-200'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <WifiOff className="h-4 w-4 shrink-0" />
+              <span>
+                {!isOnline
+                  ? `Offline mode — highlights, bookmarks & notes are saved on your device${
+                      pendingSyncCount > 0 ? ` (${pendingSyncCount} waiting to sync)` : ''
+                    }.`
+                  : isSyncing
+                  ? 'Syncing your offline highlights & notes to the cloud...'
+                  : `${pendingSyncCount} offline change${pendingSyncCount === 1 ? '' : 's'} ready to sync.`}
+              </span>
+            </div>
+            {isOnline && pendingSyncCount > 0 && !isSyncing && (
+              <button
+                onClick={() => onRefresh()}
+                className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-500"
+              >
+                Sync Now
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Reading Stats Strip */}
         <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded-2xl border border-slate-800/90 bg-slate-900/60 px-4 py-3">
